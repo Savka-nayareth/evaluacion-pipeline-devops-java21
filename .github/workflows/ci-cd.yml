@@ -1,0 +1,199 @@
+name: CI-CD Java 21
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/**"
+      - "hotfix/**"
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+  id-token: write
+
+env:
+  JAVA_VERSION: "21"
+
+jobs:
+  build-test-quality:
+    name: Compilar, probar y validar cobertura
+    runs-on: ubuntu-latest
+    outputs:
+      coverage: ${{ steps.coverage.outputs.percent }}
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Ejecutar pruebas y Quality Gate de JaCoCo
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp clean verify
+
+      - name: Calcular cobertura
+        id: coverage
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          root = ET.parse("target/site/jacoco/jacoco.xml").getroot()
+          counter = next(c for c in root.findall("counter") if c.attrib["type"] == "LINE")
+          missed = int(counter.attrib["missed"])
+          covered = int(counter.attrib["covered"])
+          percent = round(covered * 100 / (covered + missed), 2)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"percent={percent}\n")
+          print(f"Cobertura de líneas: {percent}%")
+
+      - name: Publicar reportes de pruebas
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-calidad
+          path: |
+            target/site/jacoco/
+            target/surefire-reports/
+          retention-days: 14
+
+      - name: SonarQube Cloud con espera del Quality Gate
+        if: ${{ vars.SONAR_ENABLED == 'true' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.7.0.6970:sonar \
+            -Dsonar.token="$SONAR_TOKEN" \
+            -Dsonar.projectKey="${{ vars.SONAR_PROJECT_KEY }}" \
+            -Dsonar.organization="${{ vars.SONAR_ORGANIZATION }}" \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.qualitygate.timeout=300
+
+  compliance:
+    name: Auditoría de cumplimiento
+    runs-on: ubuntu-latest
+    needs: build-test-quality
+    steps:
+      - uses: actions/checkout@v6
+      - name: Ejecutar políticas automatizadas
+        run: |
+          chmod +x scripts/audit-compliance.sh
+          ./scripts/audit-compliance.sh
+
+      - name: Trivy filesystem y secretos
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+  container:
+    name: Construir y escanear imagen
+    runs-on: ubuntu-latest
+    needs: [build-test-quality, compliance]
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Definir nombre de imagen en minúsculas
+        id: meta
+        shell: bash
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Construir imagen Docker
+        run: docker build -t "${{ steps.meta.outputs.image }}:${{ github.sha }}" .
+
+      - name: Escanear imagen con Trivy
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Iniciar sesión en GHCR
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar imagen versionada
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          IMAGE="${{ steps.meta.outputs.image }}"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:1.0.0"
+          docker push "$IMAGE:1.0.0"
+
+  deploy-eks:
+    name: Desplegar en AWS EKS
+    runs-on: ubuntu-latest
+    needs: [build-test-quality, container]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configurar credenciales AWS Academy
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Configurar acceso al clúster
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER_NAME }}" --region "${{ vars.AWS_REGION }}"
+
+      - name: Desplegar y medir duración
+        id: deployment
+        shell: bash
+        run: |
+          START=$(date +%s)
+          kubectl apply -k kubernetes
+          kubectl -n devops set image deployment/evaluacionpipeline \
+            evaluacionpipeline="${{ needs.container.outputs.image }}:${{ github.sha }}"
+          kubectl -n devops set env deployment/evaluacionpipeline \
+            BUILD_COVERAGE_PERCENT="${{ needs.build-test-quality.outputs.coverage }}"
+          kubectl -n devops rollout status deployment/evaluacionpipeline --timeout=5m
+          DURATION=$(( $(date +%s) - START ))
+          kubectl -n devops set env deployment/evaluacionpipeline \
+            DEPLOYMENT_DURATION_SECONDS="$DURATION"
+          kubectl -n devops rollout status deployment/evaluacionpipeline --timeout=5m
+          echo "duration=$DURATION" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar métricas CI/CD en CloudWatch
+        run: |
+          aws cloudwatch put-metric-data \
+            --namespace "DevOps/Pipeline" \
+            --metric-data \
+              "MetricName=DeploymentDuration,Dimensions=[{Name=Repository,Value=${GITHUB_REPOSITORY}}],Unit=Seconds,Value=${{ steps.deployment.outputs.duration }}" \
+              "MetricName=TestCoverage,Dimensions=[{Name=Repository,Value=${GITHUB_REPOSITORY}}],Unit=Percent,Value=${{ needs.build-test-quality.outputs.coverage }}"
+
+      - name: Evidencia del despliegue
+        run: |
+          kubectl get nodes
+          kubectl get pods,svc -n devops
+          kubectl get gateway,virtualservice,peerauthentication -n devops

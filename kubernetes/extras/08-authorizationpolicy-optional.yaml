@@ -1,0 +1,14 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: evaluacionpipeline-allow
+  namespace: devops
+spec:
+  selector:
+    matchLabels:
+      app: evaluacionpipeline
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["istio-system", "devops"]

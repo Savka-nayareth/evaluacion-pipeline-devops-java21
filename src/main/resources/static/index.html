@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evaluación DevOps · Java 21</title>
+  <style>
+    :root { font-family: Inter, system-ui, sans-serif; color: #14213d; background: #f5f7fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 44px 24px; background: linear-gradient(135deg,#0f172a,#1d4ed8); color: white; }
+    header div, main { max-width: 1080px; margin: auto; }
+    h1 { margin: 0 0 8px; font-size: clamp(2rem,5vw,3.4rem); }
+    .tag { display: inline-block; margin-top: 14px; padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,.16); }
+    main { padding: 24px; }
+    .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); }
+    .card { background: white; border: 1px solid #dbe3f0; border-radius: 18px; padding: 20px; box-shadow: 0 8px 30px rgba(15,23,42,.07); }
+    h2 { margin-top: 0; }
+    button { border: 0; border-radius: 10px; padding: 10px 14px; background: #2563eb; color: white; cursor: pointer; font-weight: 650; }
+    button.danger { background: #dc2626; }
+    input { width: 100%; margin: 6px 0 10px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 9px; }
+    pre { overflow: auto; min-height: 90px; padding: 14px; border-radius: 12px; background: #0f172a; color: #dbeafe; font-size: .82rem; }
+    a { color: #1d4ed8; }
+    .ok { color: #15803d; font-weight: 700; }
+  </style>
+</head>
+<body>
+<header><div>
+  <h1>Microservicio DevOps</h1>
+  <p>Java 21 · Spring Boot · Docker · CI/CD · Prometheus · AWS EKS · Istio · Kiali</p>
+  <span class="tag" id="status">Comprobando salud…</span>
+</div></header>
+<main>
+  <div class="grid">
+    <section class="card">
+      <h2>Información de compilación</h2>
+      <button onclick="cargarInfo()">Actualizar</button>
+      <pre id="info"></pre>
+    </section>
+    <section class="card">
+      <h2>Productos</h2>
+      <button onclick="cargarProductos()">Listar productos</button>
+      <pre id="productos"></pre>
+    </section>
+    <section class="card">
+      <h2>Crear producto</h2>
+      <input id="nombre" value="Producto monitoreado" aria-label="Nombre">
+      <input id="precio" value="9990" type="number" min="1" aria-label="Precio">
+      <button onclick="crearProducto()">Crear</button>
+      <pre id="creado"></pre>
+    </section>
+    <section class="card">
+      <h2>Pruebas de observabilidad</h2>
+      <p>Genera tráfico normal o un error HTTP 500 controlado para visualizarlo en métricas y logs.</p>
+      <button onclick="generarCarga()">Generar carga</button>
+      <button class="danger" onclick="generarError()">Generar error 500</button>
+      <pre id="demo"></pre>
+    </section>
+    <section class="card">
+      <h2>Endpoints técnicos</h2>
+      <p><a href="/actuator/health" target="_blank">Health</a></p>
+      <p><a href="/actuator/prometheus" target="_blank">Prometheus</a></p>
+      <p><a href="/api/productos/estado" target="_blank">Estado funcional</a></p>
+    </section>
+  </div>
+</main>
+<script>
+const pretty = data => JSON.stringify(data, null, 2);
+async function getJson(url, options) {
+  const response = await fetch(url, options);
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  if (!response.ok) throw {status: response.status, data};
+  return data;
+}
+async function salud() {
+  try { const d = await getJson('/actuator/health'); document.querySelector('#status').textContent='Servicio '+d.status; document.querySelector('#status').classList.add('ok'); }
+  catch { document.querySelector('#status').textContent='Servicio no disponible'; }
+}
+async function cargarInfo(){ document.querySelector('#info').textContent=pretty(await getJson('/api/info')); }
+async function cargarProductos(){ document.querySelector('#productos').textContent=pretty(await getJson('/api/productos')); }
+async function crearProducto(){
+  const body={nombre:document.querySelector('#nombre').value,precio:Number(document.querySelector('#precio').value),activo:true};
+  try { document.querySelector('#creado').textContent=pretty(await getJson('/api/productos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})); }
+  catch(e){ document.querySelector('#creado').textContent=pretty(e); }
+}
+async function generarCarga(){ document.querySelector('#demo').textContent=pretty(await getJson('/api/demo/carga?iteraciones=250000')); }
+async function generarError(){ try{ await getJson('/api/demo/error'); }catch(e){ document.querySelector('#demo').textContent=pretty(e); } }
+salud(); cargarInfo(); cargarProductos();
+</script>
+</body>
+</html>

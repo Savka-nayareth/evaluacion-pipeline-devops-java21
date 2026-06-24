@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+        https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.15</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>cl.duoc</groupId>
+    <artifactId>evaluacionpipeline</artifactId>
+    <version>1.0.0</version>
+
+    <name>evaluacion-pipeline-devops</name>
+
+    <description>
+        Microservicio Java 21 con CI/CD, observabilidad,
+        seguridad y despliegue en AWS EKS
+    </description>
+
+    <properties>
+
+        <java.version>21</java.version>
+        <maven.compiler.release>21</maven.compiler.release>
+
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+        <jacoco.version>0.8.13</jacoco.version>
+        <jacoco.minimum.coverage>0.80</jacoco.minimum.coverage>
+
+        <jacocoArgLine></jacocoArgLine>
+
+        <sonar.maven.plugin.version>5.7.0.6970</sonar.maven.plugin.version>
+
+        <sonar.coverage.jacoco.xmlReportPaths>
+            ${project.build.directory}/site/jacoco/jacoco.xml
+        </sonar.coverage.jacoco.xmlReportPaths>
+
+        <sonar.java.coveragePlugin>jacoco</sonar.java.coveragePlugin>
+
+    </properties>
+
+    <dependencies>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+
+        <plugins>
+
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+
+                <configuration>
+                    <layers>
+                        <enabled>true</enabled>
+                    </layers>
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+
+                <executions>
+                    <execution>
+                        <id>enforce-java-and-maven</id>
+
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+
+                        <configuration>
+                            <rules>
+
+                                <requireJavaVersion>
+                                    <version>[21,22)</version>
+                                    <message>
+                                        Este proyecto requiere Java 21.
+                                    </message>
+                                </requireJavaVersion>
+
+                                <requireMavenVersion>
+                                    <version>[3.9.0,)</version>
+                                    <message>
+                                        Este proyecto requiere Maven 3.9 o superior.
+                                        Utiliza mvnw o mvnw.cmd.
+                                    </message>
+                                </requireMavenVersion>
+
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.3</version>
+
+                <configuration>
+
+                    <argLine>@{jacocoArgLine}</argLine>
+
+                    <useModulePath>false</useModulePath>
+
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+
+                <executions>
+
+                    <execution>
+                        <id>prepare-agent</id>
+                        <phase>initialize</phase>
+
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+
+                        <configuration>
+
+                            <propertyName>jacocoArgLine</propertyName>
+
+                            <destFile>
+                                ${project.build.directory}/jacoco.exec
+                            </destFile>
+
+                            <append>false</append>
+
+                        </configuration>
+                    </execution>
+
+                    <execution>
+                        <id>jacoco-report</id>
+                        <phase>verify</phase>
+
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+
+                        <configuration>
+
+                            <dataFile>
+                                ${project.build.directory}/jacoco.exec
+                            </dataFile>
+
+                            <outputDirectory>
+                                ${project.reporting.outputDirectory}/jacoco
+                            </outputDirectory>
+
+                            <formats>
+                                <format>HTML</format>
+                                <format>XML</format>
+                                <format>CSV</format>
+                            </formats>
+
+                            <excludes>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/EvaluacionpipelineApplication*
+                                </exclude>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/config/CorrelationIdFilter*
+                                </exclude>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/config/BuildMetricsConfiguration*
+                                </exclude>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/config/BuildProperties*
+                                </exclude>
+
+                            </excludes>
+
+                        </configuration>
+                    </execution>
+
+                    <execution>
+                        <id>coverage-check</id>
+                        <phase>verify</phase>
+
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+
+                        <configuration>
+
+                            <dataFile>
+                                ${project.build.directory}/jacoco.exec
+                            </dataFile>
+
+                            <rules>
+                                <rule>
+
+                                    <element>BUNDLE</element>
+
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>
+                                                ${jacoco.minimum.coverage}
+                                            </minimum>
+                                        </limit>
+                                    </limits>
+
+                                </rule>
+                            </rules>
+
+                            <excludes>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/EvaluacionpipelineApplication*
+                                </exclude>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/config/CorrelationIdFilter*
+                                </exclude>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/config/BuildMetricsConfiguration*
+                                </exclude>
+
+                                <exclude>
+                                    cl/duoc/evaluacionpipeline/config/BuildProperties*
+                                </exclude>
+
+                            </excludes>
+
+                        </configuration>
+                    </execution>
+
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>${sonar.maven.plugin.version}</version>
+            </plugin>
+
+        </plugins>
+
+    </build>
+
+</project>

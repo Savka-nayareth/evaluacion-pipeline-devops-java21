@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: evaluacionpipeline-pdb
+  namespace: devops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: evaluacionpipeline

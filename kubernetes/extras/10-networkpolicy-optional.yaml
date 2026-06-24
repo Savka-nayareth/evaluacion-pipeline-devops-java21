@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: evaluacionpipeline-ingress
+  namespace: devops
+spec:
+  podSelector:
+    matchLabels:
+      app: evaluacionpipeline
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: devops
+      ports:
+        - protocol: TCP
+          port: 8080
