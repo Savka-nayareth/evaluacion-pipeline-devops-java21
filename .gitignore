@@ -11,3 +11,4 @@ Thumbs.db
 coverage/
 trivy-results.sarif
 metricas-prometheus.txt
+metricas-prometheus.txt
