@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jdk-alpine AS build
+FROM eclipse-temurin:25-jdk-alpine AS build
 WORKDIR /workspace
 RUN apk add --no-cache curl unzip
 
@@ -9,7 +9,7 @@ RUN chmod +x mvnw && ./mvnw -B -ntp -DskipTests dependency:go-offline
 COPY src src
 RUN ./mvnw -B -ntp clean package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN apk add --no-cache wget && addgroup -S spring && adduser -S spring -G spring
 WORKDIR /app
 
